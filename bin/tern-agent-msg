@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG="$HOME/.config/tern-work"
+target="${1:-}"
+shift || true
+msg="$*"
+[[ -n "$target" && -n "$msg" ]] || { echo "usage: tern-agent-msg <role|coordinator|block-id> <message>" >&2; exit 2; }
+
+slug="${WORK_SLUG:-}"
+if [[ -z "$slug" ]]; then
+  slug=$(python3 - "$CFG/projects.json" "$PWD" <<'PY'
+import json, os, sys
+conf, cwd = sys.argv[1], os.path.realpath(sys.argv[2])
+d = json.load(open(conf))
+env_slug = os.environ.get("WORK_SLUG", "").strip().lower()
+matched = None
+if env_slug:
+    for p in d.get("projects", []):
+        if p.get("slug") == env_slug:
+            matched = p
+            break
+if matched is None:
+    candidates = []
+    for p in d.get("projects", []):
+        root = os.path.realpath(p["root"])
+        if cwd == root or cwd.startswith(root + os.sep):
+            candidates.append((len(root), p))
+    if candidates:
+        matched = max(candidates, key=lambda x: x[0])[1]
+if matched is None and d.get("projects"):
+    matched = d["projects"][0]
+print(matched["slug"])
+PY
+)
+fi
+state_file="$CFG/state/$slug/state.json"
+
+block=$(python3 - "$state_file" "$target" <<'PY'
+import json, sys
+path, target = sys.argv[1], sys.argv[2].strip()
+d = json.load(open(path))
+t = target.lower().replace("_", "-")
+if t.isdigit():
+    print(t)
+    raise SystemExit
+if t in ("coordinator", "funny", "parent", "me"):
+    print(d.get("coordinator", ""))
+    raise SystemExit
+roles = d.get("roles", {})
+if t in roles:
+    print(roles[t])
+    raise SystemExit
+matches = [v for k, v in roles.items() if k.startswith(t) or t.startswith(k)]
+if len(matches) == 1:
+    print(matches[0])
+    raise SystemExit
+print("", end="")
+PY
+)
+[[ -n "$block" ]] || { echo "target '$target' tidak dikenal (cek tern-agent-list)" >&2; exit 1; }
+
+msg=$(printf '%s' "$msg" | tr '\n\r\t' '   ')
+tern send "$block" text "$msg" >/dev/null
+tern send "$block" keys enter >/dev/null
+
+# Track worker state: message to a worker starts work; worker report to coordinator finishes it.
+target_role=$(python3 - "$state_file" "$target" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+t = sys.argv[2].strip().lower().replace("_", "-")
+roles = d.get("roles", {})
+if t in roles:
+    print(t)
+else:
+    matches = [k for k in roles if k.startswith(t) or t.startswith(k)]
+    print(matches[0] if len(matches) == 1 else "")
+PY
+)
+sender_role="${WORK_ROLE:-}"
+if [[ -n "$target_role" && "$target_role" != "$sender_role" ]]; then
+  WORK_SLUG="$slug" "$CFG/bin/tern-worker-status" "$target_role" WORKING >/dev/null 2>&1 || true
+elif [[ -n "$target_role" && -z "$sender_role" ]]; then
+  WORK_SLUG="$slug" "$CFG/bin/tern-worker-status" "$target_role" WORKING >/dev/null 2>&1 || true
+elif [[ -n "$sender_role" && -z "$target_role" ]]; then
+  WORK_SLUG="$slug" "$CFG/bin/tern-worker-status" "$sender_role" FINISHED >/dev/null 2>&1 || true
+fi
+
+printf 'sent to %s (%s)\n' "$target" "$block"

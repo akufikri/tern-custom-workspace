@@ -1,0 +1,38 @@
+/* Workspace Workbench: quiet workspace surface spacing */
+.sf-main[data-surface='plugin.workspace-workbench.notes'],
+.sf-main[data-surface='plugin.workspace-workbench.git'] {
+	padding: 20px 24px 8px;
+}
+
+.sf-main[data-surface='plugin.workspace-workbench.notes'] [data-role='workspace-workbench.column'] {
+	background: rgb(from var(--t1) r g b / 3%);
+	border: 1px solid var(--l1);
+	border-radius: 12px;
+	padding: 12px;
+	min-height: 180px;
+}
+
+.sf-main[data-surface='plugin.workspace-workbench.notes'] [data-role='workspace-workbench.column-head'] {
+	padding: 0 2px 2px;
+}
+
+.sf-main[data-surface='plugin.workspace-workbench.notes'] [data-role='workspace-workbench.cards'] {
+	min-height: 96px;
+}
+
+.sf-main[data-surface='plugin.workspace-workbench.notes'] [data-role='workspace-workbench.note-body'],
+.sf-main[data-surface='plugin.workspace-workbench.notes'] [data-role='workspace-workbench.note-body'].sf-editor {
+	min-height: 112px;
+}
+
+.sf-main[data-surface='plugin.workspace-workbench.notes'] [data-role='workspace-workbench.detail'] {
+	background: var(--card);
+}
+
+.sf-main[data-surface='plugin.workspace-workbench.git'] [data-role='workspace-workbench.repo-detail'] {
+	background: var(--card);
+}
+
+.sf-main[data-surface='plugin.workspace-workbench.git'] [data-role='workspace-workbench.change-line'] {
+	line-height: 1.55;
+}

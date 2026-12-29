@@ -1,0 +1,50 @@
+{
+  "projects": [
+    {
+      "slug": "demo",
+      "name": "Demo",
+      "root": "/path/to/your/workspace",
+      "github": "your-github-account",
+      "git_name": "Your Name",
+      "git_email": "you@example.com",
+      "session": "Demo",
+      "agents": [
+        "frontend-w1",
+        "backend-w2",
+        "qa-w4"
+      ]
+    }
+  ],
+  "roles": {
+    "frontend-w1": {
+      "display": "Frontend-W1",
+      "suffix": "FE",
+      "role": "Frontend",
+      "skills": [
+        "caveman",
+        "ponytail",
+        "unslop"
+      ]
+    },
+    "backend-w2": {
+      "display": "BACKEND-W2",
+      "suffix": "BE",
+      "role": "Backend",
+      "skills": [
+        "caveman",
+        "ponytail",
+        "gohead"
+      ]
+    },
+    "qa-w4": {
+      "display": "QA-W4",
+      "suffix": "QA",
+      "role": "QA",
+      "skills": [
+        "caveman",
+        "gohead",
+        "qa-verify"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+# Isolated omp tuning for Herdr coordinator/workers (loaded only by herdr-work and herdr-spawn-worker).
+browser:
+  enabled: false
+  tern: false
+  webkit: false
+autolearn:
+  enabled: false
+ttsr:
+  enabled: false
+defaultThinkingLevel: medium
+memory:
+  backend: local

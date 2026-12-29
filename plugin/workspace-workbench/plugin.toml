@@ -1,0 +1,17 @@
+schema = 1
+id = "workspace-workbench"
+name = "Workspace Workbench"
+version = "1.0.0"
+description = "Notes (table + kanban) and Git tracker for Tern workspace sessions."
+icon = "file"
+host = "host.luau"
+window = "window.luau"
+styles = ["workbench.css"]
+
+[[blocks]]
+id = "notes"
+title = "Notes"
+
+[[blocks]]
+id = "git"
+title = "Git Tracker"

@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG="$HOME/.config/tern-work"
+role_in="${1:-}"
+status_in="${2:-}"
+[[ -n "$role_in" && -n "$status_in" ]] || { echo "usage: tern-worker-status <role> <WORKING|IDLE|FINISHED|ERROR>" >&2; exit 2; }
+status=$(printf '%s' "$status_in" | tr '[:lower:]' '[:upper:]')
+case "$status" in
+  WORKING|IDLE|FINISHED|ERROR) ;;
+  *) echo "invalid status '$status_in' (use WORKING, IDLE, FINISHED, ERROR)" >&2; exit 2 ;;
+esac
+
+python3 - "$CFG" "${WORK_SLUG:-}" "$role_in" "$status" "$PWD" <<'PY'
+import json, os, sys, time
+cfg, slug, role_in, status, cwd = sys.argv[1:6]
+conf = json.load(open(os.path.join(cfg, "projects.json")))
+projects = conf.get("projects", [])
+project = None
+if slug:
+    for p in projects:
+        if p.get("slug") == slug:
+            project = p
+            break
+if project is None:
+    cwd = os.path.realpath(cwd)
+    for p in projects:
+        root = os.path.realpath(p["root"])
+        if cwd == root or cwd.startswith(root + os.sep):
+            project = p
+            break
+if project is None and projects:
+    project = projects[0]
+if project is None:
+    sys.exit("no project configured")
+
+slug = project["slug"]
+state_dir = os.path.join(cfg, "state", slug)
+state_file = os.path.join(state_dir, "state.json")
+state = json.load(open(state_file)) if os.path.exists(state_file) else {}
+roles = state.get("roles", {})
+names = state.get("names", {})
+role_key = role_in.strip().lower().replace("_", "-")
+if role_key not in roles:
+    matches = [k for k in roles if k.startswith(role_key) or role_key.startswith(k)]
+    if len(matches) == 1:
+        role_key = matches[0]
+    else:
+        sys.exit(f"unknown worker role: {role_in}")
+rdef = (project.get("roles") or {}).get(role_key, {})
+tab = names.get(role_key) or f"{project.get('name', 'Project')}-{rdef.get('suffix', role_key)}"
+path = os.path.join(state_dir, "workers.json")
+data = {}
+if os.path.exists(path):
+    try:
+        data = json.load(open(path))
+    except Exception:
+        data = {}
+entry = data.get(role_key) if isinstance(data.get(role_key), dict) else {}
+entry.update({"status": status, "tab": tab, "updated": int(time.time() * 1000)})
+data[role_key] = entry
+os.makedirs(state_dir, exist_ok=True)
+tmp = path + ".tmp"
+json.dump(data, open(tmp, "w"), indent=1)
+os.replace(tmp, path)
+print(f"{role_key} {status}")
+PY

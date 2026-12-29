@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG="$HOME/.config/tern-work"
+spec=$(python3 - "$CFG/projects.json" "$PWD" <<'PY'
+import json, os, sys
+conf, cwd = sys.argv[1], os.path.realpath(sys.argv[2])
+d = json.load(open(conf))
+p = None
+env_slug = os.environ.get("WORK_SLUG", "").strip().lower()
+if env_slug:
+    for cand in d.get("projects", []):
+        if cand.get("slug") == env_slug:
+            p = cand
+            break
+if p is None:
+    matches = []
+    for cand in d.get("projects", []):
+        root = os.path.realpath(cand["root"])
+        if cwd == root or cwd.startswith(root + os.sep):
+            matches.append((len(root), cand))
+    if matches:
+        p = max(matches, key=lambda x: x[0])[1]
+if p is None:
+    sys.exit(f"no project rooted at {cwd}")
+print("|".join([p["slug"], p["name"], p["root"], p["github"], p.get("session") or p["name"], ",".join(p.get("agents", [])), p.get("git_name") or "", p.get("git_email") or ""]))
+PY
+)
+IFS='|' read -r slug name root github session agents git_name git_email <<<"$spec"
+
+export WORK_SLUG="$slug" WORK_PROJECT="$name" WORK_ROOT="$root" WORK_SESSION="$session" WORK_GITHUB="$github" WORK_AGENTS="$agents"
+export GH_TOKEN="$(gh auth token -u "$github")"
+export GIT_AUTHOR_NAME="${git_name:-$(git config --global user.name)}" GIT_AUTHOR_EMAIL="${git_email:-$(git config --global user.email)}" GIT_COMMITTER_NAME="${git_name:-$(git config --global user.name)}" GIT_COMMITTER_EMAIL="${git_email:-$(git config --global user.email)}"
+
+brief_file="$CFG/state/$slug/brief.txt"
+prompt=""
+[[ -f "$brief_file" ]] && prompt="$(cat "$brief_file")"
+
+args=(--config "$CFG/omp.yml" --no-rules --only-mcp=memosaver,obscura --skills=caveman,ponytail,gohead --append-system-prompt "$CFG/coordinator.md")
+if [[ -n "$prompt" ]]; then
+  exec omp "${args[@]}" "$prompt"
+else
+  exec omp "${args[@]}"
+fi

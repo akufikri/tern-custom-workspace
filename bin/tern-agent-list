@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG="$HOME/.config/tern-work"
+slug="${WORK_SLUG:-}"
+if [[ -z "$slug" ]]; then
+  slug=$(python3 - "$CFG/projects.json" "$PWD" <<'PY'
+import json, os, sys
+conf, cwd = sys.argv[1], os.path.realpath(sys.argv[2])
+d = json.load(open(conf))
+env_slug = os.environ.get("WORK_SLUG", "").strip().lower()
+matched = None
+if env_slug:
+    for p in d.get("projects", []):
+        if p.get("slug") == env_slug:
+            matched = p
+            break
+if matched is None:
+    candidates = []
+    for p in d.get("projects", []):
+        root = os.path.realpath(p["root"])
+        if cwd == root or cwd.startswith(root + os.sep):
+            candidates.append((len(root), p))
+    if candidates:
+        matched = max(candidates, key=lambda x: x[0])[1]
+if matched is None and d.get("projects"):
+    matched = d["projects"][0]
+print(matched["slug"])
+PY
+)
+fi
+state_file="$CFG/state/$slug/state.json"
+
+python3 - "$state_file" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+print(f"coordinator  {d.get('coordinator')}")
+names = d.get("names", {})
+status_path = os.path.join(os.path.dirname(sys.argv[1]), "workers.json")
+workers = json.load(open(status_path)) if os.path.exists(status_path) else {}
+for role, block in d.get("roles", {}).items():
+    name = names.get(role, "")
+    status = (workers.get(role) or {}).get("status", "")
+    print(f"{role:<12} {block}  {name:<14} {status}")
+PY

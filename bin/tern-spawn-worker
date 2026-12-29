@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG="$HOME/.config/tern-work"
+BIN="$CFG/bin"
+role="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
+task="${2:-}"
+folder="${3:-}"
+[[ -n "$role" ]] || { echo "usage: tern-spawn-worker <role> <task> [folder]" >&2; exit 2; }
+
+spec=$(python3 - "$CFG/projects.json" "$PWD" "$role" <<'PY'
+import json, os, sys
+conf, cwd, role = sys.argv[1], os.path.realpath(sys.argv[2]), sys.argv[3]
+d = json.load(open(conf))
+p = None
+env_slug = os.environ.get("WORK_SLUG", "").strip().lower()
+if env_slug:
+    for cand in d.get("projects", []):
+        if cand.get("slug") == env_slug:
+            p = cand
+            break
+if p is None:
+    for cand in d.get("projects", []):
+        root = os.path.realpath(cand["root"])
+        if cwd == root or cwd.startswith(root + os.sep):
+            if p is None or len(root) > len(os.path.realpath(p["root"])):
+                p = cand
+if p is None:
+    p = d["projects"][0]
+if role not in (p.get("agents") or []):
+    sys.exit(f"role {role} tidak diizinkan untuk project {p.get('name')}")
+r = (d.get("roles") or {}).get(role)
+if not r:
+    sys.exit(f"unknown role: {role}")
+print("|".join([p["slug"], p["name"], p["root"], p.get("session") or p["name"], r.get("display", role), r.get("suffix", role)]))
+PY
+)
+IFS='|' read -r slug name root session display suffix <<<"$spec"
+
+if [[ -n "$folder" ]]; then
+  if [[ "$folder" = /* ]]; then target="$folder"; else target="$root/$folder"; fi
+  target=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$target")
+  [[ -d "$target" ]] || { echo "folder tidak ada: $folder" >&2; exit 1; }
+  label=$(basename "$target")
+else
+  target="$root"
+  label="$name"
+fi
+display="$label-$suffix"
+
+state_dir="$CFG/state/$slug"
+mkdir -p "$state_dir/tasks"
+state_file="$state_dir/state.json"
+printf '%s' "$task" > "$state_dir/tasks/$role.txt"
+
+parent=""
+if [[ -n "${WORK_SLUG:-}" && -n "${TERN_PANE:-}" && "$TERN_PANE" =~ ^[0-9]+$ ]]; then
+  parent="$TERN_PANE"
+fi
+if [[ -z "$parent" ]]; then
+  parent=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('coordinator',''))" "$state_file" 2>/dev/null || true)
+fi
+[[ -n "$parent" ]] || { echo "coordinator block tidak ditemukan" >&2; exit 1; }
+
+out=$(tern new tab "$session" --json --cwd "$target" -- "$BIN/tern-worker" "$role" "$parent")
+block=$(printf '%s' "$out" | python3 -c 'import sys,json; print(json.load(sys.stdin)["block"])')
+
+python3 - "$state_file" "$role" "$block" "$display" <<'PY'
+import json, os, sys
+path, role, block, display = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+d = json.load(open(path))
+d.setdefault("roles", {})[role] = int(block)
+d.setdefault("names", {})[role] = display
+tmp = path + ".tmp"
+json.dump(d, open(tmp, "w"), indent=1)
+os.replace(tmp, path)
+PY
+
+tern rename "$block" "$display" >/dev/null 2>&1 || true
+"$BIN/tern-worker-status" "$role" WORKING >/dev/null 2>&1 || true
+printf 'spawned %s name=%s cwd=%s block=%s session=%s\n' "$role" "$display" "$target" "$block" "$session"

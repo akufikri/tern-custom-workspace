@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG="$HOME/.config/tern-work"
+BIN="$CFG/bin"
+brief="${1:-}"
+
+spec=$(python3 - "$CFG/projects.json" "$PWD" <<'PY'
+import json, os, sys
+conf, cwd = sys.argv[1], os.path.realpath(sys.argv[2])
+d = json.load(open(conf))
+p = None
+env_slug = os.environ.get("WORK_SLUG", "").strip().lower()
+if env_slug:
+    for cand in d.get("projects", []):
+        if cand.get("slug") == env_slug:
+            p = cand
+            break
+if p is None:
+    matches = []
+    for cand in d.get("projects", []):
+        root = os.path.realpath(cand["root"])
+        if cwd == root or cwd.startswith(root + os.sep):
+            matches.append((len(root), cand))
+    if matches:
+        p = max(matches, key=lambda x: x[0])[1]
+if p is None and d.get("projects"):
+    p = d["projects"][0]
+if p is None:
+    sys.exit("no project configured")
+print("|".join([p["slug"], p["name"], p["root"], p["github"], p.get("session") or p["name"], ",".join(p.get("agents", []))]))
+PY
+)
+IFS='|' read -r slug name root github session agents <<<"$spec"
+
+state_dir="$CFG/state/$slug"
+mkdir -p "$state_dir/tasks"
+printf '%s' "$brief" > "$state_dir/brief.txt"
+
+inspect=$(tern inspect --json)
+coord=$(python3 - "$state_dir/state.json" "$inspect" <<'PY'
+import json, os, sys
+state_path, inspect_raw = sys.argv[1], sys.argv[2]
+d = json.load(open(state_path)) if os.path.exists(state_path) else {}
+coord = d.get("coordinator")
+if not coord:
+    print("")
+    sys.exit(0)
+blocks = set()
+try:
+    ins = json.loads(inspect_raw)
+    for s in ins.get("sessions", []):
+        for t in s.get("tabs", []):
+            for b in t.get("blocks", []):
+                if b.get("live") is not False:
+                    blocks.add(b.get("id"))
+except Exception:
+    pass
+print(coord if coord in blocks else "")
+PY
+)
+
+if [[ -n "$coord" ]]; then
+  printf '%s' "$brief" > "$state_dir/brief.txt"
+  if [[ -n "$brief" ]]; then "$BIN/tern-agent-msg" coordinator "$brief"; fi
+  tern focus "$coord" >/dev/null 2>&1 || true
+  printf 'coordinator exists: block=%s session=%s\n' "$coord" "$session"
+  exit 0
+fi
+
+session_exists=$(python3 - "$inspect" "$session" <<'PY'
+import json, sys
+try:
+    ins = json.loads(sys.argv[1])
+    print("1" if any(s.get("name") == sys.argv[2] for s in ins.get("sessions", [])) else "0")
+except Exception:
+    print("0")
+PY
+)
+
+if [[ "$session_exists" == "1" ]]; then
+  out=$(tern new tab "$session" --json --cwd "$root" -- "$BIN/tern-coordinator")
+else
+  out=$(tern new session "$session" --json --cwd "$root" -- "$BIN/tern-coordinator")
+fi
+block=$(printf '%s' "$out" | python3 -c 'import sys,json; print(json.load(sys.stdin)["block"])')
+
+python3 - "$state_dir/state.json" "$slug" "$name" "$root" "$session" "$block" <<'PY'
+import json, os, sys
+path, slug, name, root, session, block = sys.argv[1:7]
+d = {"slug": slug, "project": name, "root": root, "session": session, "coordinator": int(block), "roles": {}}
+tmp = path + ".tmp"
+json.dump(d, open(tmp, "w"), indent=1)
+os.replace(tmp, path)
+PY
+tern rename "$block" "Funny" >/dev/null 2>&1 || true
+tern focus "$block" >/dev/null 2>&1 || true
+printf 'started coordinator: block=%s session=%s\n' "$block" "$session"

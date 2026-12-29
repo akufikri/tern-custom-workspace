@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG="$HOME/.config/tern-work"
+role="${1:-}"; parent="${2:-}"
+[[ -n "$role" ]] || { echo "usage: tern-worker <role> [parent-block]" >&2; exit 2; }
+
+spec=$(python3 - "$CFG/projects.json" "$PWD" "$role" <<'PY'
+import json, os, sys
+conf, cwd, role = sys.argv[1], os.path.realpath(sys.argv[2]), sys.argv[3].lower()
+d = json.load(open(conf))
+p = None
+for cand in d.get("projects", []):
+    root = os.path.realpath(cand["root"])
+    if cwd == root or cwd.startswith(root + os.sep):
+        if p is None or len(root) > len(os.path.realpath(p["root"])):
+            p = cand
+if p is None:
+    sys.exit(f"no project rooted at {cwd}")
+if role not in (p.get("agents") or []):
+    sys.exit(f"role {role} not allowed for {p.get('name')}")
+r = (d.get("roles") or {}).get(role)
+if not r:
+    sys.exit(f"unknown role {role}")
+print("|".join([p["slug"], p["name"], p["root"], p["github"], p.get("session") or p["name"], role, ",".join(r.get("skills", [])), r.get("display", role), p.get("git_name") or "", p.get("git_email") or ""]))
+PY
+)
+IFS='|' read -r slug name root github session role skills display git_name git_email <<<"$spec"
+
+export WORK_SLUG="$slug" WORK_PROJECT="$name" WORK_ROOT="$root" WORK_SESSION="$session" WORK_GITHUB="$github" WORK_ROLE="$role" WORK_PARENT="$parent"
+export GH_TOKEN="$(gh auth token -u "$github")"
+export GIT_AUTHOR_NAME="${git_name:-$(git config --global user.name)}" GIT_AUTHOR_EMAIL="${git_email:-$(git config --global user.email)}" GIT_COMMITTER_NAME="${git_name:-$(git config --global user.name)}" GIT_COMMITTER_EMAIL="${git_email:-$(git config --global user.email)}"
+
+task_file="$CFG/state/$slug/tasks/$role.txt"
+prompt=""
+[[ -f "$task_file" ]] && prompt="$(cat "$task_file")"
+
+combined="$CFG/state/$slug/system-$role.md"
+mkdir -p "$(dirname "$combined")"
+{ cat "$CFG/work-rules.md"; printf '\n'; cat "$CFG/rules/$role.md"; } > "$combined"
+
+if [[ -n "$prompt" ]]; then
+  "$HOME/.config/tern-work/bin/tern-worker-status" "$role" WORKING >/dev/null 2>&1 || true
+else
+  "$HOME/.config/tern-work/bin/tern-worker-status" "$role" IDLE >/dev/null 2>&1 || true
+fi
+
+set +e
+args=(--config "$CFG/omp.yml" --no-rules --only-mcp=memosaver,obscura "--skills=$skills" --append-system-prompt "$combined")
+if [[ -n "$prompt" ]]; then
+  omp "${args[@]}" "$prompt"
+else
+  omp "${args[@]}"
+fi
+rc=$?
+if [[ $rc -eq 0 ]]; then
+  "$HOME/.config/tern-work/bin/tern-worker-status" "$role" FINISHED >/dev/null 2>&1 || true
+else
+  "$HOME/.config/tern-work/bin/tern-worker-status" "$role" ERROR >/dev/null 2>&1 || true
+fi
+exit "$rc"
