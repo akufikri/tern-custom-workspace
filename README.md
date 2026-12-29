@@ -1,5 +1,7 @@
 # Tern Custom Workspace
 
+<img width="1680" height="1050" alt="image" src="https://github.com/user-attachments/assets/4c26d662-4a8b-4118-956b-80dcb956dcc3" />
+
 A custom Tern workspace layout plus an `omp` multi-agent harness.
 
 It adds:
